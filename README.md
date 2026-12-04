@@ -152,7 +152,7 @@ stringify(parseCron('@daily'), { macros: true }); // → '@daily'
 
 `L`, `W`, `#`, the year field and `@reboot` come back term for term — there is no shorter way to say them, and no other way either. A schedule that fires on a second other than zero always keeps its seconds field, whatever `seconds` says: five fields cannot express it. A day field that was written restricted stays restricted, so `'0 0 * * 0,6'` is not shortened to `'*/6'`: which days the field names is not the only thing it says.
 
-Parse back with the same `seconds` flag the schedule carries: `parseCron(stringify(s), { seconds: s.hasSeconds })`. It only matters for the Quartz year field, where five fields plus a year and six fields are the same six tokens — the same ambiguity `parseCron` already makes you resolve on the way in.
+`parseCron(stringify(s))` gives back a schedule that fires at the same instants. Two things do not survive the string: `domDowMode` is not part of the expression, so pass it again, and a schedule with a year field comes back with `hasSeconds: true`, so `describeCron` names its times with seconds. A schedule with a year field is always written with its seconds field, whatever `seconds` says: five fields plus a year and six fields are the same six tokens, while seven fields can only mean seconds, the five standard fields and a year. `parseCron` reads seven fields that way even under `seconds: false`.
 
 `equals` answers the question that comes up next — is this the schedule already in the database? — by comparing canonical forms, so spelling does not count:
 
@@ -288,7 +288,11 @@ const runner = scheduleCron(parseCron('* * * * *'), () => syncEverything(), {
 
 The occurrence is dropped, not queued: the handler is not called, `onSkip` says which instant went by, and `lastRunAt` still moves past it, so `catchUp` does not replay it later either. In a catch-up batch the same rule applies per occurrence, which is what keeps a five-hour backlog from becoming five concurrent jobs. A synchronous handler can never overlap itself, so the option costs it nothing.
 
+Anything with a callable `then` counts as the job's promise — a native promise, one from another realm or a promise library — so `preventOverlap` and `onError` see it either way.
+
 The runner keeps arming either way — it is the fire that is dropped, not the schedule. A promise that never settles therefore skips every occurrence after it, which is the honest reading of "do not overlap" and an argument for giving the handler its own timeout.
+
+When there is nothing left to arm — the schedule names only past years, never fires (`0 0 30 2 *`), or its next occurrence is beyond `maxYears` from the last run — the runner goes quiet: `nextAt()` is `null` and no timer is pending. Pass `onExhausted` to hear about it instead of finding out later. It is called once, on a microtask, so it never runs before `scheduleCron` has returned, and not at all after `stop()`. If the last job is still running — its promise has not settled — it waits for that, so cleanup in `onExhausted` never pulls the rug from under a job. A throw from it goes to `onError`, with the last run's instant as `firedAt`. A runner never re-arms on its own after that; schedule it again if you raised the horizon.
 
 ## Syntax
 

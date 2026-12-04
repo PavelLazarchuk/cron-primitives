@@ -63,7 +63,7 @@ describe('stringify', () => {
     });
 
     it('keeps the year field', () => {
-        expect(roundtrip('0 0 1 1 * 2030', false)).toBe('0 0 1 1 * 2030');
+        expect(roundtrip('0 0 1 1 * 2030', false)).toBe('0 0 0 1 1 * 2030');
         expect(roundtrip('0 0 0 1 1 * 2030,2031')).toBe('0 0 0 1 1 * 2030,2031');
         expect(roundtrip('0 0 1 1 * *', false)).toBe('0 0 1 1 *');
     });
@@ -82,7 +82,7 @@ describe('stringify', () => {
     it('never shortens a schedule with seconds or a year to a macro', () => {
         expect(stringify(parseCron('0 0 0 * * *'), { macros: true })).toBe('0 0 0 * * *');
         expect(stringify(parseCron('0 0 1 1 * 2030', { seconds: false }), { macros: true })).toBe(
-            '0 0 1 1 * 2030'
+            '0 0 0 1 1 * 2030'
         );
     });
 

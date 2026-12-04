@@ -333,4 +333,117 @@ describe('scheduleCron', () => {
         expect(clock.pending()).toBe(0);
         runner.stop();
     });
+
+    it('calls onExhausted once nothing is left to arm, after scheduleCron returns', async () => {
+        const clock = harness(START);
+        let calls = 0;
+        const runner: CronRunner = scheduleCron(
+            parseCron('0 0 1 1 * 2026', { seconds: false }),
+            () => {},
+            {
+                ...clock.options,
+                onExhausted: () => {
+                    calls += 1;
+                    expect(runner.nextAt()).toBeNull();
+                },
+            }
+        );
+        expect(runner.nextAt()).toBeNull();
+        expect(calls).toBe(0);
+        await Promise.resolve();
+        expect(calls).toBe(1);
+    });
+
+    it('calls onExhausted after the last occurrence has fired', async () => {
+        const clock = harness(START);
+        const fired: number[] = [];
+        let calls = 0;
+        scheduleCron(parseCron('0 0 0 1 1 * 2027'), instant => void fired.push(instant), {
+            ...clock.options,
+            onExhausted: () => void (calls += 1),
+        });
+
+        await Promise.resolve();
+        expect(calls).toBe(0);
+        clock.advanceTo(at('2027-06-01T00:00:00Z'));
+        await Promise.resolve();
+        expect(isoAll(fired)).toEqual(['2027-01-01T00:00:00.000Z']);
+        expect(calls).toBe(1);
+    });
+
+    it('does not call onExhausted once stopped', async () => {
+        const clock = harness(START);
+        let calls = 0;
+        const runner = scheduleCron(parseCron('0 0 30 2 *'), () => {}, {
+            ...clock.options,
+            onExhausted: () => void (calls += 1),
+        });
+        runner.stop();
+        await Promise.resolve();
+        expect(calls).toBe(0);
+    });
+
+    it('tracks a thenable that is not a native promise', async () => {
+        const clock = harness(START);
+        const errors: unknown[] = [];
+        const skipped: number[] = [];
+        let reject!: (error: unknown) => void;
+        const thenable = {
+            then(_: unknown, onRejected: (error: unknown) => void) {
+                reject = onRejected;
+            },
+        };
+        const runner = scheduleCron(parseCron('0 * * * *'), () => thenable as PromiseLike<void>, {
+            ...clock.options,
+            preventOverlap: true,
+            onSkip: instant => void skipped.push(instant),
+            onError: error => void errors.push(error),
+        });
+
+        clock.advanceTo(at('2026-01-01T02:30:00Z'));
+        await Promise.resolve();
+        expect(isoAll(skipped)).toEqual(['2026-01-01T02:00:00.000Z']);
+
+        reject(new Error('boom'));
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(errors).toHaveLength(1);
+        runner.stop();
+    });
+
+    it('waits for the last job to settle before calling onExhausted', async () => {
+        const clock = harness(START);
+        let release!: () => void;
+        let calls = 0;
+        scheduleCron(
+            parseCron('0 0 0 1 1 * 2027'),
+            () => new Promise<void>(resolve => (release = resolve)),
+            { ...clock.options, onExhausted: () => void (calls += 1) }
+        );
+
+        clock.advanceTo(at('2027-06-01T00:00:00Z'));
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(calls).toBe(0);
+
+        release();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(calls).toBe(1);
+    });
+
+    it('routes a throw from onExhausted to onError', async () => {
+        const clock = harness(START);
+        const errors: unknown[] = [];
+        const boom = new Error('boom');
+        scheduleCron(parseCron('0 0 30 2 *'), () => {}, {
+            ...clock.options,
+            onExhausted: () => {
+                throw boom;
+            },
+            onError: error => void errors.push(error),
+        });
+
+        await Promise.resolve();
+        expect(errors).toEqual([boom]);
+    });
 });

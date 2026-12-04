@@ -101,7 +101,8 @@ export function stringify(schedule: CronSchedule, options: StringifyOptions = {}
     const second = ordered(schedule.second);
     const year = ordered(schedule.year);
 
-    const withSeconds = needsSeconds(second) || (options.seconds ?? schedule.hasSeconds);
+    const withSeconds =
+        needsSeconds(second) || year.length > 0 || (options.seconds ?? schedule.hasSeconds);
 
     const fields = [
         list(ordered(schedule.minute), 0, 59),

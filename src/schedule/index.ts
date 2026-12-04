@@ -14,6 +14,7 @@ export interface ScheduleOptions extends Options {
     preventOverlap?: boolean;
     onError?: (error: unknown, firedAt: number) => void;
     onSkip?: (firedAt: number) => void;
+    onExhausted?: () => void;
 }
 
 export interface CronRunner {
@@ -25,7 +26,7 @@ const MAX_DELAY = 2_147_483_647;
 
 export function scheduleCron(
     schedule: CronSchedule,
-    handler: (firedAt: number) => void | Promise<void>,
+    handler: (firedAt: number) => void | PromiseLike<void>,
     options: ScheduleOptions = {}
 ): CronRunner {
     const now = options.now ?? Date.now;
@@ -38,6 +39,7 @@ export function scheduleCron(
     let lastRunAt = options.lastRunAt ?? now();
     let stopped = false;
     let running = 0;
+    let exhausted = false;
 
     const report = (error: unknown, firedAt: number): void => {
         if (options.onError !== undefined) options.onError(error, firedAt);
@@ -47,8 +49,24 @@ export function scheduleCron(
             }, 0);
     };
 
+    const finish = (): void => {
+        const onExhausted = options.onExhausted;
+        if (!exhausted || running > 0 || onExhausted === undefined) return;
+
+        exhausted = false;
+        queueMicrotask(() => {
+            if (stopped) return;
+            try {
+                onExhausted();
+            } catch (error) {
+                report(error, lastRunAt);
+            }
+        });
+    };
+
     const settle = (): void => {
         running -= 1;
+        finish();
     };
 
     const invoke = (firedAt: number): void => {
@@ -58,10 +76,10 @@ export function scheduleCron(
         }
 
         try {
-            const result = handler(firedAt);
-            if (result instanceof Promise) {
+            const result = handler(firedAt) as unknown;
+            if (typeof (result as PromiseLike<void> | undefined)?.then === 'function') {
                 running += 1;
-                result.then(settle, error => {
+                Promise.resolve(result).then(settle, error => {
                     settle();
                     report(error, firedAt);
                 });
@@ -74,7 +92,11 @@ export function scheduleCron(
     const arm = (): void => {
         if (stopped) return;
         target = nextInstant(schedule, lastRunAt, options);
-        if (target === null) return;
+        if (target === null) {
+            exhausted = true;
+            finish();
+            return;
+        }
         handle = setTimer(fire, Math.max(0, Math.min(target - now(), MAX_DELAY)));
     };
 

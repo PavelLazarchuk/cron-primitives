@@ -331,12 +331,12 @@ export function parseCron(expression: string, options: ParseOptions = {}): CronS
         tokens.push({ text: match[0], index: match.index });
     }
 
-    const wantsSeconds = options.seconds ?? tokens.length >= 6;
+    const wantsSeconds = tokens.length === 7 || (options.seconds ?? tokens.length >= 6);
     const expected = wantsSeconds ? 6 : 5;
     const hasYear = tokens.length === expected + 1;
     if (tokens.length !== expected && !hasYear) {
         throw new CronSyntaxError(
-            `expected ${expected} or ${expected + 1} fields, received ${tokens.length} in ${JSON.stringify(source)}`,
+            `expected ${options.seconds === false ? '5, 6 or 7' : `${expected} or ${expected + 1}`} fields, received ${tokens.length} in ${JSON.stringify(source)}`,
             { source }
         );
     }
